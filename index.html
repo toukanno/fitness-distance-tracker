@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>フィットネス距離トラッカー</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0a0a1a;color:#e0e0e0;font-family:'Segoe UI',sans-serif;min-height:100vh;padding:16px}
+.container{max-width:800px;margin:0 auto}
+h1{font-size:1.4rem;color:#22d3ee;margin-bottom:16px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:16px}
+.stat{background:linear-gradient(135deg,#1e293b,#0f172a);border-radius:12px;padding:14px;border:1px solid #334155;text-align:center}
+.stat .value{font-size:1.6rem;font-weight:bold;color:#22d3ee}
+.stat .label{font-size:.75rem;color:#94a3b8;margin-top:2px}
+.panel{background:#1e293b;border-radius:12px;padding:16px;margin-bottom:16px;border:1px solid #334155}
+.panel h2{font-size:1rem;margin-bottom:10px;color:#22d3ee}
+.form-row{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end}
+.form-group{flex:1;min-width:120px}
+.form-group label{display:block;font-size:.75rem;color:#94a3b8;margin-bottom:3px}
+.form-group input,.form-group select{width:100%;padding:8px;background:#0f172a;border:1px solid #334155;border-radius:6px;color:#e2e8f0;font-size:.85rem}
+.btn{padding:8px 16px;border:none;border-radius:8px;cursor:pointer;font-weight:600;font-size:.85rem;transition:all .2s}
+.btn-add{background:#22d3ee;color:#0a0a1a;align-self:flex-end}.btn-add:hover{background:#67e8f9}
+.btn-del{background:#ef4444;color:#fff;padding:3px 8px;font-size:.7rem;border-radius:4px}.btn-del:hover{background:#f87171}
+canvas{width:100%;height:200px;display:block;margin-top:8px}
+.entries{max-height:300px;overflow-y:auto}
+table{width:100%;border-collapse:collapse}
+th{text-align:left;padding:8px;font-size:.75rem;color:#94a3b8;border-bottom:1px solid #334155}
+td{padding:6px 8px;font-size:.85rem;border-bottom:1px solid #1e293b20}
+tr:hover{background:#334155}
+.type-run{color:#f472b6}.type-walk{color:#a78bfa}.type-cycle{color:#34d399}
+.empty{text-align:center;padding:20px;color:#64748b}
+@media(max-width:500px){.stats{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>フィットネス距離トラッカー</h1>
+  <div class="stats" id="stats"></div>
+  <div class="panel">
+    <h2>新しい記録</h2>
+    <div class="form-row">
+      <div class="form-group"><label>種類</label><select id="fType"><option value="run">ランニング</option><option value="walk">ウォーキング</option><option value="cycle">サイクリング</option></select></div>
+      <div class="form-group"><label>日付</label><input type="date" id="fDate"></div>
+      <div class="form-group"><label>距離 (km)</label><input type="number" id="fDist" step="0.1" min="0"></div>
+      <div class="form-group"><label>時間 (分)</label><input type="number" id="fDur" min="0"></div>
+      <button class="btn btn-add" onclick="addEntry()">追加</button>
+    </div>
+  </div>
+  <div class="panel">
+    <h2>月間チャート</h2>
+    <canvas id="chart"></canvas>
+  </div>
+  <div class="panel">
+    <h2>履歴</h2>
+    <div class="entries">
+      <table><thead><tr><th>日付</th><th>種類</th><th>距離</th><th>時間</th><th>ペース</th><th></th></tr></thead>
+      <tbody id="tbody"></tbody></table>
+    </div>
+  </div>
+</div>
+<script>
+const TYPES={run:'ランニング',walk:'ウォーキング',cycle:'サイクリング'};
+const COLORS={run:'#f472b6',walk:'#a78bfa',cycle:'#34d399'};
+let entries=JSON.parse(localStorage.getItem('fitness_entries')||'[]');
+document.getElementById('fDate').value=new Date().toISOString().slice(0,10);
+
+function save(){localStorage.setItem('fitness_entries',JSON.stringify(entries))}
+
+function addEntry(){
+  const type=document.getElementById('fType').value;
+  const date=document.getElementById('fDate').value;
+  const dist=parseFloat(document.getElementById('fDist').value);
+  const dur=parseInt(document.getElementById('fDur').value);
+  if(!date||!dist||dist<=0){alert('日付と距離を入力してください');return}
+  entries.push({id:Date.now(),type,date,dist,dur:dur||0});
+  entries.sort((a,b)=>b.date.localeCompare(a.date));
+  save();renderAll();
+  document.getElementById('fDist').value='';document.getElementById('fDur').value='';
+}
+
+function deleteEntry(id){entries=entries.filter(e=>e.id!==id);save();renderAll()}
+
+function renderStats(){
+  const total=entries.reduce((s,e)=>s+e.dist,0);
+  const totalTime=entries.reduce((s,e)=>s+e.dur,0);
+  const thisMonth=new Date().toISOString().slice(0,7);
+  const monthly=entries.filter(e=>e.date.startsWith(thisMonth)).reduce((s,e)=>s+e.dist,0);
+  const avgPace=total>0&&totalTime>0?(totalTime/total).toFixed(1):'--';
+  const html=[
+    {value:total.toFixed(1)+' km',label:'総距離'},
+    {value:entries.length,label:'総回数'},
+    {value:monthly.toFixed(1)+' km',label:'今月の距離'},
+    {value:avgPace+' 分/km',label:'平均ペース'}
+  ].map(s=>`<div class="stat"><div class="value">${s.value}</div><div class="label">${s.label}</div></div>`).join('');
+  document.getElementById('stats').innerHTML=html;
+}
+
+function renderTable(){
+  const tbody=document.getElementById('tbody');
+  if(!entries.length){tbody.innerHTML='<tr><td colspan="6" class="empty">記録がありません</td></tr>';return}
+  tbody.innerHTML=entries.map(e=>{
+    const pace=e.dur&&e.dist?(e.dur/e.dist).toFixed(1)+' 分/km':'--';
+    return `<tr><td>${e.date}</td><td class="type-${e.type}">${TYPES[e.type]}</td><td>${e.dist} km</td><td>${e.dur} 分</td><td>${pace}</td><td><button class="btn-del" onclick="deleteEntry(${e.id})">削除</button></td></tr>`;
+  }).join('');
+}
+
+function renderChart(){
+  const canvas=document.getElementById('chart');
+  const rect=canvas.parentElement.getBoundingClientRect();
+  canvas.width=rect.width-32;canvas.height=200;
+  const ctx=canvas.getContext('2d');
+  ctx.fillStyle='#0f172a';ctx.fillRect(0,0,canvas.width,canvas.height);
+
+  // Last 30 days
+  const days=[];const now=new Date();
+  for(let i=29;i>=0;i--){const d=new Date(now);d.setDate(d.getDate()-i);days.push(d.toISOString().slice(0,10))}
+  const dayData=days.map(d=>entries.filter(e=>e.date===d).reduce((s,e)=>s+e.dist,0));
+  const max=Math.max(...dayData,1);
+  const w=(canvas.width-40)/30;
+  const h=canvas.height-30;
+
+  ctx.fillStyle='#94a3b8';ctx.font='10px sans-serif';
+  ctx.fillText(max.toFixed(1)+'km',0,12);ctx.fillText('0',0,h);
+
+  dayData.forEach((v,i)=>{
+    const barH=(v/max)*h*.85;
+    const gradient=ctx.createLinearGradient(0,h-barH,0,h);
+    gradient.addColorStop(0,'#22d3ee');gradient.addColorStop(1,'#0891b2');
+    ctx.fillStyle=gradient;
+    ctx.fillRect(40+i*w+1,h-barH,w-2,barH);
+  });
+  // X labels
+  ctx.fillStyle='#64748b';ctx.font='9px sans-serif';
+  [0,9,19,29].forEach(i=>{if(days[i])ctx.fillText(days[i].slice(5),40+i*w,h+14)});
+}
+
+function renderAll(){renderStats();renderTable();renderChart()}
+renderAll();
+window.addEventListener('resize',renderChart);
+</script>
+</body>
+</html>
